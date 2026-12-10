@@ -14,6 +14,8 @@
   - `v`:形の版
   - **行(改行を除く)の SHA-256 が、その封の SHA-256** です。次の行の `prev` と、証明ファイルの名前に入っています。
 - `proofs/YYYY-MM/<seq>-<SHA-256>.freetsa.tsr`:RFC 3161 のタイムスタンプ(FreeTSA)。封の SHA-256 に付いています。
+- `proofs/YYYY-MM/<seq>-<SHA-256>.sigstore.tsr`:同じく RFC 3161 のタイムスタンプ(Sigstore の公開のタイムスタンプ局。2026-12 から)。同じ封の SHA-256 に付いています。
+  - タイムスタンプ局は 2 つで、どちらにも毎回頼みます。片方の局の証明が付かなかった回は、その局のファイルがありません(どちらも無い封は、後の封の証明が鎖で覆います)。同じ封に、後の回で付け直した証明(後の時刻)が足されることがあります。
 - `proofs/YYYY-MM/<seq>-<SHA-256>.ots`:OpenTimestamps の証明(ビットコインに刻まれる前)。
 - `proofs/YYYY-MM/<seq>-<SHA-256>.complete.ots`:同じ証明の、ビットコインに刻まれたあとの版。
 
@@ -36,6 +38,16 @@
    openssl ts -reply -in proofs/<…>.freetsa.tsr -text
    ```
 
+   Sigstore の局の証明も同じ形です。ルート証明書は https://timestamp.sigstore.dev/api/v1/timestamp/certchain の 2 枚目(`CN=sigstore-tsa-selfsigned`)で、Sigstore の `trusted_root.json` にも同じ物が入っています。
+   指紋(SHA-256)は `2aca8fea5d3ce48b01cc77076293c280e6c23ffe44034757ee7833ca9f45d633` です。2 枚目だけを `sigstore_root.pem` に保存して使います。
+   **OpenSSL を使ってください**(4.1.0 で確かめました)。macOS に最初から入っている `openssl`(LibreSSL)では、Sigstore の証明は正しくても `Verification: FAILED` になります(署名の証明書の示し方が RFC 5816 の形で、LibreSSL が読めないため)。
+
+   ```bash
+   openssl x509 -in sigstore_root.pem -outform DER | shasum -a 256
+   openssl ts -verify -digest <SHA-256> -in proofs/<…>.sigstore.tsr -CAfile sigstore_root.pem
+   openssl ts -reply -in proofs/<…>.sigstore.tsr -text
+   ```
+
 3. 同じく、ビットコインのブロックで(OpenTimestamps の公式クライアント。自分のビットコインのノードが要ります):
 
    ```bash
@@ -48,4 +60,4 @@
 
 ---
 
-This repository holds only a hash chain ("seals") of a private record and timestamp proofs for each seal (RFC 3161 by FreeTSA, and OpenTimestamps on Bitcoin). It contains no record content, file names, or counts. Each line of `chain.jsonl` is one seal; the SHA-256 of the line (without the trailing newline) is the value the proofs attest to, and is the `prev` of the next line. Lines and proof files are append-only.
+This repository holds only a hash chain ("seals") of a private record and timestamp proofs for each seal (RFC 3161 by FreeTSA and, since December 2026, also by the Sigstore public timestamp authority — `*.freetsa.tsr` / `*.sigstore.tsr`; and OpenTimestamps on Bitcoin). Both RFC 3161 authorities are asked every time, so a seal may have a proof from only one of them when the other failed. Verify `*.sigstore.tsr` with OpenSSL (checked with 4.1.0), not with the LibreSSL `openssl` shipped with macOS, which rejects the RFC 5816 signing-certificate attribute and reports `Verification: FAILED` for a valid proof. It contains no record content, file names, or counts. Each line of `chain.jsonl` is one seal; the SHA-256 of the line (without the trailing newline) is the value the proofs attest to, and is the `prev` of the next line. Lines and proof files are append-only.
